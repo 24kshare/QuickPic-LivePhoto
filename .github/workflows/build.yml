@@ -1,0 +1,78 @@
+name: Build QuickPic·Live
+
+# 只在 Actions 页面手动点击 "Run workflow" 时构建，不会在 push 时自动触发。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        run: |
+          set -euo pipefail
+          ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            -o "$RUNNER_TEMP/cmdtools.zip"
+          unzip -q "$RUNNER_TEMP/cmdtools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Install apktool 2.11.1
+        run: |
+          curl -fsSL https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar \
+            -o "$RUNNER_TEMP/apktool.jar"
+
+      - name: Download upstream base APK
+        run: |
+          curl -fsSL https://github.com/jason840709/QuickPic-Gallery-Mod-2/releases/download/v11.0.0/QuickPic-Gallery-Mod-2-11.0.0.apk \
+            -o "$RUNNER_TEMP/base.apk"
+          sha256sum "$RUNNER_TEMP/base.apk"
+
+      - name: Decode signing keystore
+        env:
+          KEY_STORE: ${{ secrets.KEY_STORE }}
+        run: |
+          printf '%s' "$KEY_STORE" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          ls -l "$RUNNER_TEMP/signing.p12"
+
+      - name: Build signed APK
+        env:
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          python3 scripts/build.py \
+            --base-apk "$RUNNER_TEMP/base.apk" \
+            --android-jar "$ANDROID_HOME/platforms/android-36/android.jar" \
+            --d8-jar "$ANDROID_HOME/build-tools/36.0.0/lib/d8.jar" \
+            --apksigner-jar "$ANDROID_HOME/build-tools/34.0.0/lib/apksigner.jar" \
+            --zipalign "$ANDROID_HOME/build-tools/34.0.0/zipalign" \
+            --apktool "$RUNNER_TEMP/apktool.jar" \
+            --keystore "$RUNNER_TEMP/signing.p12" \
+            --key-store-password "$KEY_STORE_PASSWORD" \
+            --key-alias "$ALIAS" \
+            --key-password "$KEY_PASSWORD" \
+            --out "$RUNNER_TEMP/QuickPic-Live.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: QuickPic-Live
+          path: ${{ runner.temp }}/QuickPic-Live.apk
+          if-no-files-found: error
