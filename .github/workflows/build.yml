@@ -29,8 +29,12 @@ jobs:
             -o "$RUNNER_TEMP/cmdtools.zip"
           unzip -q "$RUNNER_TEMP/cmdtools.zip" -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" > /dev/null
+          # 用文件重定向输入许可证确认，避免管道里的 yes 提前收到 SIGPIPE
+          # 在 pipefail 下把整个步骤判为失败。
+          printf 'y\n%.0s' {1..100} > "$RUNNER_TEMP/licenses.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" \
+            < "$RUNNER_TEMP/licenses.txt" > /dev/null
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Install apktool 2.11.1
